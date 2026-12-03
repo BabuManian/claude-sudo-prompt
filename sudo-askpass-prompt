@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Runs inside a kitty overlay: asks for the sudo password, hands it back
+# through the FIFO given as $1. The command that wants root is $2.
+fifo=$1 cmd=$2
+sent=0
+# Refused or the overlay closed: answer with an empty line so sudo stops waiting.
+trap '[ $sent = 1 ] || printf "\n" > "$fifo"' EXIT
+trap 'exit 1' HUP TERM
+printf '\n  \e[1;38;5;208m✦ Claude wants to run sudo\e[0m\n\n'
+printf '  \e[2mCommand:\e[0m\n  \e[1m%s\e[0m\n\n' "${cmd:-unknown command}"
+printf '  Enter your password to allow, or press Esc / Ctrl+C to refuse.\n\n'
+pw="" ; printf '  Password: '
+while IFS= read -r -s -n1 c; do
+  case "$c" in
+    $'\e'|$'\x03') printf '\n'; exit 1 ;;           # Esc / Ctrl+C: refuse
+    '') break ;;                                   # Enter
+    $'\x7f'|$'\b') [ -n "$pw" ] && { pw=${pw%?}; printf '\b \b'; } ;;
+    *) pw+=$c; printf '•' ;;
+  esac
+done
+sent=1
+printf '%s\n' "$pw" > "$fifo"

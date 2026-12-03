@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Password prompt for `sudo -A` (used by Claude Code).
+# Inside kitty: an overlay on the very window Claude runs in.
+# Elsewhere (or if kitty can't be reached): a desktop password box.
+# Shows the exact command that wants root; refusing = sudo is refused.
+cmd=$(tr '\0' ' ' < "/proc/$PPID/cmdline" 2>/dev/null | sed -E 's/^sudo +(-[A-Za-z]+ +)*//')
+
+if [ -n "$KITTY_LISTEN_ON" ] && [ -n "$KITTY_WINDOW_ID" ] && command -v kitty >/dev/null; then
+  dir=$(mktemp -d) && chmod 700 "$dir" && mkfifo -m 600 "$dir/pw"
+  trap 'rm -rf "$dir"' EXIT
+  if kitty @ --to "$KITTY_LISTEN_ON" launch --type=overlay --next-to "id:$KITTY_WINDOW_ID" \
+       --title "sudo" "$HOME/.local/bin/sudo-askpass-prompt" "$dir/pw" "$cmd" >/dev/null 2>&1; then
+    # Wait for the answer; closing the overlay without one refuses.
+    exec 3<>"$dir/pw"
+    if IFS= read -r -t 180 pw <&3 && [ -n "$pw" ]; then
+      printf '%s\n' "$pw"; exit 0
+    fi
+    exit 1
+  fi
+fi
+
+exec zenity --password --title="Claude wants to run sudo" \
+  --text="Claude wants to run as root:\n\n<tt>$(printf '%s' "${cmd:-unknown command}" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')</tt>\n\nEnter your password to allow, or Cancel to refuse." 2>/dev/null
